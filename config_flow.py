@@ -36,11 +36,13 @@ from .const import (
     CONF_UNLOCK_COMMAND,
     CONF_VEHICLE_INFO,
     CONF_VIN,
+    DATA_COORDINATOR,
     DEFAULT_LOCK_COMMAND,
     DEFAULT_NAME,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_UNLOCK_COMMAND,
     DOMAIN,
+    EV_DASHBOARD_PLATFORMS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -257,25 +259,42 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: config_entries.ConfigEntry):
-        return HondaLinkOptionsFlowHandler(config_entry)
+        return HondaLinkOptionsFlowHandler()
 
 
 class HondaLinkOptionsFlowHandler(config_entries.OptionsFlow):
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
-
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
         options = self.config_entry.options
         data = self.config_entry.data
-        schema = vol.Schema(
-            {
+        coordinator = (
+            self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id, {}).get(DATA_COORDINATOR)
+            if self.hass is not None
+            else None
+        )
+        is_ev = bool(
+            (coordinator is not None and coordinator.ev_dashboard)
+            or telematics_platform(data.get(CONF_VEHICLE_INFO)) in EV_DASHBOARD_PLATFORMS
+        )
+
+        scan_interval_field = vol.All(vol.Coerce(int), vol.Range(min=1))
+        if is_ev:
+            fields: dict[Any, Any] = {
+                vol.Required(
+                    CONF_SCAN_INTERVAL,
+                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                ): scan_interval_field,
+            }
+        else:
+            fields = {
                 vol.Required(CONF_PIN, default=options.get(CONF_PIN, data.get(CONF_PIN, ""))): str,
-                vol.Required(CONF_SCAN_INTERVAL, default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): int,
+                vol.Required(
+                    CONF_SCAN_INTERVAL,
+                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+                ): scan_interval_field,
                 vol.Required(CONF_LOCK_COMMAND, default=options.get(CONF_LOCK_COMMAND, DEFAULT_LOCK_COMMAND)): str,
                 vol.Required(CONF_UNLOCK_COMMAND, default=options.get(CONF_UNLOCK_COMMAND, DEFAULT_UNLOCK_COMMAND)): str,
             }
-        )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

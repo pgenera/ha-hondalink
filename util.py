@@ -386,7 +386,7 @@ def all_door_locks_locked(body: dict[str, Any]) -> bool | None:
     states: list[str] = []
     for key in ("firstRowDriver", "firstRowPassenger", "secondRowDriver", "secondRowPassenger"):
         state = get_path(doors, f"{key}.lockState")
-        if state:
+        if state is not None and str(state).strip().lower() not in ("", "unknown"):
             states.append(str(state))
     if not states:
         return None
@@ -397,7 +397,7 @@ def any_open_state(body: dict[str, Any], base: str, keys: list[str], state_key: 
     found = False
     for key in keys:
         value = get_path(body, f"{base}.{key}.{state_key}")
-        if value is not None:
+        if value is not None and str(value).strip().lower() not in ("", "unknown"):
             found = True
             if str(value).lower() != "closed":
                 return True
@@ -411,9 +411,11 @@ def any_light_on(body: dict[str, Any]) -> bool | None:
     found = False
     for item in lights.values():
         if isinstance(item, dict) and "lightState" in item:
-            found = True
-            if str(item.get("lightState")).upper() != "OFF":
-                return True
+            state = item.get("lightState")
+            if state is not None and str(state).strip().lower() not in ("", "unknown"):
+                found = True
+                if str(state).upper() != "OFF":
+                    return True
     return False if found else None
 
 

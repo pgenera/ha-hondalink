@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 import uuid
 
@@ -25,6 +26,7 @@ from .const import (
     CONF_PASSWORD,
     CONF_PIN,
     CONF_REFRESH_TOKEN,
+    CONF_SCAN_INTERVAL,
     CONF_SESSION_ID,
     CONF_UNLOCK_COMMAND,
     CONF_VEHICLE_INFO,
@@ -32,6 +34,7 @@ from .const import (
     DATA_API,
     DATA_COORDINATOR,
     DEFAULT_LOCK_COMMAND,
+    DEFAULT_SCAN_INTERVAL,
     DEFAULT_UNLOCK_COMMAND,
     DOMAIN,
     EV_DASHBOARD_PLATFORMS,
@@ -112,7 +115,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
+
+
+async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Apply option changes in-place without reloading when auth tokens update."""
+    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if not entry_data:
+        return
+    api: HondaLinkAPI = entry_data[DATA_API]
+    coordinator: HondaLinkDataUpdateCoordinator = entry_data[DATA_COORDINATOR]
+
+    api.pin = entry.options.get(CONF_PIN, entry.data.get(CONF_PIN))
+    api.lock_command = entry.options.get(CONF_LOCK_COMMAND, DEFAULT_LOCK_COMMAND)
+    api.unlock_command = entry.options.get(CONF_UNLOCK_COMMAND, DEFAULT_UNLOCK_COMMAND)
+
+    interval = int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+    new_interval = timedelta(minutes=interval)
+    if coordinator.update_interval != new_interval:
+        coordinator.update_interval = new_interval
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
